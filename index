@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Too Morons Subscriber Tracker</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+  <style>
+    body {
+      font-family: sans-serif;
+      background: #111;
+      color: #fff;
+      text-align: center;
+      padding: 2rem;
+    }
+    .stat {
+      font-size: 2rem;
+      font-weight: bold;
+    }
+    .switch {
+      margin-top: 1rem;
+      cursor: pointer;
+      display: inline-block;
+      width: 60px;
+      height: 30px;
+      background: #555;
+      border-radius: 30px;
+      position: relative;
+    }
+    .switch-handle {
+      width: 26px;
+      height: 26px;
+      background: white;
+      border-radius: 50%;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: 0.3s;
+    }
+    .switch.on {
+      background: #4caf50;
+    }
+    .switch.on .switch-handle {
+      transform: translateX(30px);
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    function SubscriberTracker() {
+      const apiKey = "AIzaSyASpIe0sigEvplv8dF8INlqfEFfXqjD-60";
+      const channelHandle = "@toomorons";
+
+      const [subs, setSubs] = useState(null);
+      const [error, setError] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [isOn, setIsOn] = useState(false);
+      const [minutesAccumulated, setMinutesAccumulated] = useState(0);
+      const [secondsOn, setSecondsOn] = useState(0);
+
+      const tickRef = useRef(null);
+
+      async function fetchSubs() {
+        try {
+          // Resolve handle to channel ID
+          let params = new URLSearchParams({ part: "id", key: apiKey, forHandle: channelHandle });
+          let res = await fetch(`https://www.googleapis.com/youtube/v3/channels?${params.toString()}`);
+          if (!res.ok) throw new Error(`Handle lookup error ${res.status}`);
+          let data = await res.json();
+          const channelId = data?.items?.[0]?.id;
+          if (!channelId) throw new Error("Could not resolve channel ID from handle");
+
+          // Fetch subscriber stats
+          params = new URLSearchParams({ part: "statistics", key: apiKey, id: channelId });
+          res = await fetch(`https://www.googleapis.com/youtube/v3/channels?${params.toString()}`);
+          if (!res.ok) throw new Error(`YouTube API error ${res.status}`);
+          data = await res.json();
+          const rawCount = data?.items?.[0]?.statistics?.subscriberCount;
+          if (!rawCount) throw new Error("Could not read subscriberCount");
+
+          setSubs(Number(rawCount));
+          setLoading(false);
+        } catch (err) {
+          setError(err.message || "Failed to fetch subscriber count");
+          setLoading(false);
+        }
+      }
+
+      useEffect(() => {
+        fetchSubs();
+        const interval = setInterval(fetchSubs, 30000); // update every 30s
+        return () => clearInterval(interval);
+      }, []);
+
+      useEffect(() => {
+        if (isOn) {
+          tickRef.current = setInterval(() => {
+            setSecondsOn(prev => {
+              const next = prev + 1;
+              if (next % 60 === 0) {
+                setMinutesAccumulated(m => m + 1);
+              }
+              return next;
+            });
+          }, 1000);
+        } else {
+          clearInterval(tickRef.current);
+        }
+        return () => clearInterval(tickRef.current);
+      }, [isOn]);
+
+      const adjustedSubs = subs !== null ? Math.max(0, subs - minutesAccumulated) : null;
+
+      function formatTime(seconds) {
+        const hrs = String(Math.floor(seconds / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+        const secs = String(seconds % 60).padStart(2, '0');
+        return `${hrs}:${mins}:${secs}`;
+      }
+
+      return (
+        <div>
+          <h1>Too Morons Subscriber Tracker</h1>
+          {loading && <p>Loading...</p>}
+          {error && <p style={{ color: 'red' }}>{error}</p>}
+          {!loading && !error && (
+            <>
+              <p className="stat">Live Subs: {subs?.toLocaleString()}</p>
+              <p className="stat">Minutes ON: {minutesAccumulated}</p>
+              <p className="stat">Adjusted Subs: {adjustedSubs?.toLocaleString()}</p>
+              <p>ON Time: {formatTime(secondsOn)}</p>
+              <div
+                className={`switch ${isOn ? 'on' : ''}`}
+                onClick={() => setIsOn(v => !v)}
+              >
+                <div className="switch-handle"></div>
+              </div>
+            </>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<SubscriberTracker />);
+  </script>
+</body>
+</html>
